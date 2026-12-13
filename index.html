@@ -1478,6 +1478,17 @@ html:has(#kai-panel[open]){overflow:hidden;overscroll-behavior:none}
 #kai-save[data-saved=true]{background:var(--kx-mint);color:var(--kx-positive)}
 #kai-about,#kai-note{color:var(--kx-muted);font:14px/1.45 Arial,sans-serif;margin:12px 0 0}
 #kai-note{color:var(--kx-blue)}
+.kai-live .kai-tag{color:var(--kx-blue);background:var(--kx-fill)}
+.kai-live .kai-actions{display:flex;gap:8px;align-items:stretch}
+.kai-live #kai-save{color:var(--kx-blue);background:var(--kx-raised);border-color:var(--kx-stroke);font-size:14px;width:auto;padding-inline:12px}
+.kai-live #kai-save[data-saved=true]{color:var(--kx-positive);background:var(--kx-mint)}
+#kai-send{flex:1;min-height:47px;font-size:15px}
+#kai-send:disabled,#kai-ideas button:disabled,#kai-clear:disabled{cursor:default;opacity:.62}
+#kai-result{padding:16px 18px;margin-top:16px;border:1px solid var(--kx-stroke);border-radius:14px;background:var(--kx-bg);scroll-margin-block:14px}
+#kai-result strong{color:var(--kx-blue);font-size:14px}
+#kai-answer{line-height:1.55;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 15px}
+#kai-result small{display:block;color:var(--kx-muted);font-size:13px;border-top:1px solid var(--kx-stroke);padding-top:10px}
+@media(max-width:385px){.kai-live #kai-save svg,#kai-send svg{display:none}.kai-live #kai-save,#kai-send{padding-inline:10px}}
 @media(hover:hover){
   #kai-open:hover{background:#294796;box-shadow:0 5px 20px #122e6945}
   #kai-ideas button:hover{background:var(--kx-fill);color:var(--kx-blue)}
@@ -2367,7 +2378,7 @@ html:has(#kai-panel[open]){overflow:hidden;overscroll-behavior:none}
   <svg class="kai-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c1.25 6.7 2.45 7.9 9 9.5-6.55 1.6-7.75 2.8-9 9.5-1.25-6.7-2.45-7.9-9-9.5C7.55 10.9 8.75 9.7 10 3Z"/><path d="M19.5 1v6m-3-3h6M20 17v4m-2-2h4"/></svg>
   <span><span class="kai-long">Спросить </span>ИИ</span>
 </button>
-<dialog id="kai-panel" aria-labelledby="kai-title" aria-describedby="kai-about">
+<dialog id="kai-panel" data-endpoint="https://konikalet.netlify.app/api/ask" aria-labelledby="kai-title" aria-describedby="kai-about">
   <header class="kai-top">
     <h2 id="kai-title">Помощник</h2><span class="kai-tag">Макет</span>
     <button class="kx-x" id="kai-close" type="button" aria-label="Закрыть помощника" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
@@ -2387,9 +2398,18 @@ html:has(#kai-panel[open]){overflow:hidden;overscroll-behavior:none}
         <button id="kai-clear" class="kx-link" type="button">Очистить</button>
       </div>
       <textarea id="kai-text" rows="4" maxlength="1600" placeholder="Напиши свой вопрос или выбери подсказку выше…"></textarea>
-      <button class="kx-solid" id="kai-save" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12a1 1 0 0 1 1 1v17l-7-5-7 5v-17a1 1 0 0 1 1-1z"/></svg><span>Сохранить вопрос</span></button>
+      <div class="kai-actions">
+        <button class="kx-solid" id="kai-send" type="button" hidden><span>Отправить</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+        <button class="kx-plain" id="kai-stop" type="button" hidden>Отменить</button>
+        <button class="kx-solid" id="kai-save" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12a1 1 0 0 1 1 1v17l-7-5-7 5v-17a1 1 0 0 1 1-1z"/></svg><span>Сохранить вопрос</span></button>
+      </div>
       <p id="kai-about">ИИ пока не подключён. Черновик останется в этой вкладке до её закрытия.</p>
       <div id="kai-note" role="status"></div>
+      <section id="kai-result" aria-label="Ответ помощника" aria-live="polite" hidden>
+        <strong>Объяснение</strong>
+        <p id="kai-answer"></p>
+        <small>ИИ может ошибаться. Сверяй ход решения с теорией.</small>
+      </section>
     </div>
   </div>
 </dialog>
@@ -7964,11 +7984,15 @@ updateScene();
 (()=>{
  const open=by('kai-open'),panel=by('kai-panel'),field=by('kai-text'),note=by('kai-note'),ideas=by('kai-ideas');
  const saveButton=by('kai-save'),clear=by('kai-clear');
+ const send=by('kai-send'),stop=by('kai-stop'),result=by('kai-result'),answer=by('kai-answer');
+ const endpoint=panel.dataset.endpoint;
+ const enabled=/^https:\/\/(?:functions\.yandexcloud\.net\/[a-zA-Z0-9_-]+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.netlify\.app\/api\/ask)$/.test(endpoint);
+ let pending=null,topic='',task='',canAsk=false;
  $('.kai-top').prepend($('svg',open).cloneNode(true));
  const generic=[
   ['Объясни проще','Объясни эту тему простыми словами. С чего лучше начать?'],
   ['Покажи на примере','Покажи, как это работает, на одном примере с числами.'],
-  ['Проверь, как я понял','Задай мне короткий вопрос по теме. Дождись моего ответа и проверь его.']
+  ['Проверь, как я понял','Дай короткое задание по этой теме и отдельно укажи, как проверить свой ответ.']
  ];
  const practice=[
   ['С чего начать?','Какой первый шаг поможет решить эту задачу? Дай подсказку без готового ответа.'],
@@ -7997,7 +8021,7 @@ updateScene();
    if(!gen.hidden){
      const angles=`α = ${num(G.state.a2/2)}°, β = ${num(G.state.beta)}°`;
      if(gen.hasAttribute('data-mystery'))return ['3D-генератор','Угадай сечение',angles,figure];
-     const equation=by('ke-input').value.trim();
+     const equation=by('ke-restore').hidden?by('ke-input').value.trim():'';
      return ['3D-генератор',by('kg-type').textContent,[angles,equation].filter(Boolean).join('\n'),figure];
    }
    if(!by('world-content').hidden){
@@ -8036,21 +8060,82 @@ updateScene();
    clear.hidden=!value;
    saveButton.disabled=same||!value.trim();
    saveButton.dataset.saved=String(same);
-   $('span',saveButton).textContent=same?'Вопрос сохранён':'Сохранить вопрос';
-   for(const b of $$('button',ideas))b.setAttribute('aria-pressed',String(value.includes(b.dataset.text)));
+   $('span',saveButton).textContent=canAsk?(same?'Сохранено':'Сохранить'):(same?'Вопрос сохранён':'Сохранить вопрос');
+   send.hidden=!canAsk;
+   send.disabled=!!pending||!value.trim()||!canAsk;
+   $('span',send).textContent=pending?'Ждём ответ…':'Отправить';
+   stop.hidden=!pending;saveButton.hidden=!!pending;field.readOnly=!!pending;clear.disabled=!!pending;
+   for(const b of $$('button',ideas)){
+     b.disabled=!!pending;
+     b.setAttribute('aria-pressed',String(value.includes(b.dataset.text)));
+   }
  }
- field.addEventListener('input',()=>{note.textContent='';refresh();});
+ function resetAnswer(){
+   answer.textContent='';result.hidden=true;note.textContent='';
+ }
+ function cancelRequest(){
+   if(!pending)return;
+   pending.abort();pending=null;refresh();
+ }
+ stop.addEventListener('click',()=>{
+   cancelRequest();note.textContent='Ожидание остановлено. Вопрос остался в поле ввода.';
+ });
+ panel.addEventListener('close',cancelRequest);
+ window.addEventListener('pagehide',cancelRequest);
+ send.addEventListener('click',async()=>{
+   if(!panel.open||!canAsk||pending||!field.value.trim())return;
+   resetAnswer();
+   if(run&&!run.over){note.textContent='Помощник будет доступен после контрольной.';return;}
+   if(!navigator.onLine){note.textContent='Нет интернета. Вопрос остался здесь. Попробуй ещё раз после подключения.';return;}
+   const controller=new AbortController();
+   pending=controller;
+   const timer=setTimeout(()=>controller.abort(),27000);
+   refresh();
+   try{
+     const response=await fetch(endpoint,{
+       method:'POST',headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({question:field.value.trim(),topic,task}),
+       signal:controller.signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'
+     });
+     const data=await response.json().catch(()=>null);
+     if(pending!==controller||!panel.open)return;
+     if(!response.ok||typeof data?.answer!=='string'||!data.answer.trim()){
+       note.textContent=typeof data?.error==='string'?data.error.slice(0,200):
+          response.status===429?'Слишком много вопросов. Попробуй через минуту.':'Не удалось получить ответ. Попробуй позже.';
+       return;
+     }
+     answer.textContent=data.answer;
+     result.hidden=false;result.scrollIntoView({block:'nearest',behavior:motion()});
+   }catch{
+     if(pending!==controller)return;
+     note.textContent=controller.signal.aborted?'Время ожидания истекло. Попробуй ещё раз.':'Не удалось связаться с помощником. Проверь подключение и повтори вопрос.';
+   }finally{
+     clearTimeout(timer);
+     if(pending===controller){pending=null;refresh();}
+   }
+ });
+ field.addEventListener('input',()=>{resetAnswer();refresh();});
  saveButton.addEventListener('click',()=>{
    try{sessionStorage.setItem(key,field.value);saved=field.value;refresh();note.textContent='Вопрос сохранён для этой темы.';}
    catch{note.textContent='Браузер запретил сохранение. Вопрос останется здесь до перезагрузки страницы.';}
  });
  clear.addEventListener('click',()=>{
    try{sessionStorage.removeItem(key);}catch{}
-   saved=field.value=note.textContent='';refresh();field.focus();
+   saved=field.value='';resetAnswer();refresh();field.focus();
  });
  open.addEventListener('click',()=>{
    if($('dialog[open]'))return;
+   cancelRequest();resetAnswer();
    const [label,title,text,options=generic]=context();
+   topic=label+' · '+title;task=text;
+   canAsk=enabled&&location.protocol==='https:'&&!(run&&!run.over);
+   panel.classList.toggle('kai-live',canAsk);
+   if(enabled){
+     $('.kai-tag',panel).textContent=canAsk?'DeepSeek':'Черновик';
+     by('kai-about').textContent=canAsk?
+       'После нажатия «Отправить» школьный ИИ получит вопрос, тему и текст задания выше. Не указывай личные данные.':
+       location.protocol!=='https:'?'Для отправки открой сайт по ссылке HTTPS. Здесь можно сохранить черновик.':'Задавать вопросы можно после завершения контрольной.';
+   }
    by('kai-section').textContent=label;
    by('kai-topic').textContent=title;
    by('kai-detail').textContent=text;
@@ -8071,7 +8156,7 @@ updateScene();
           if(next.length>field.maxLength){note.textContent='Вопрос слишком длинный. Сократи его, чтобы добавить подсказку.';return;}
           field.value=next;
         }
-        note.textContent='';refresh();field.focus();field.setSelectionRange(field.value.length,field.value.length);
+        resetAnswer();refresh();field.focus();field.setSelectionRange(field.value.length,field.value.length);
      });
      ideas.append(b);
    });
